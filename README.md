@@ -1,6 +1,6 @@
 # FairFill — fair prices for tokenized stocks, before you buy
 
-**Live app:** https://fairfill.vercel.app · **Demo video:** _VIDEO_URL_ · Built on **True Markets Gateway** · Solana · xStocks · Ondo Global Markets
+**Live app:** https://fairfill.vercel.app · **Demo video:** https://youtu.be/3rseF_RgkkM · Built on **True Markets Gateway** · Solana · xStocks · Ondo Global Markets
 
 Tokenized stocks promise that anyone, anywhere, can own a piece of a real company, 24/7, from a wallet.
 We measured what actually happens when an ordinary user tries to buy one. In many cases the user
