@@ -364,6 +364,12 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
           </div>
         );
       })()}
+      {me.balances.some((b) => !b.chain || b.chain === "solana") && (
+        <p className="text-xs text-ink-3">
+          Withdrawals go only to the wallet you signed in with. Gateway has a minimum transfer size (about $5 worth per
+          transfer).
+        </p>
+      )}
       {!me.depositAddress && (
         <p className="text-xs text-warn">
           ⚠ Gateway did not return a Solana deposit address for this user yet. Open /api/me to inspect the response.

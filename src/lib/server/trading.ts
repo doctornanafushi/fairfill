@@ -213,7 +213,9 @@ export async function withdraw(userId: string, assetId: string, qty: string, to:
     console.error(`[withdraw] create transfer failed: HTTP ${status} ${JSON.stringify(json).slice(0, 600)}`);
     const code = String(json?.code ?? "");
     if (code === "amount_below_minimum")
-      throw new Error("This amount is below Gateway's minimum transfer size. Try a larger amount.");
+      throw new Error(
+        "This is below Gateway's minimum transfer size (about $5 worth in our tests). Small positions can't be withdrawn on their own yet.",
+      );
     if (code === "insufficient_balance") throw new Error("Not enough balance in your Gateway wallet for this withdrawal.");
     if (status === 503 || status === 502)
       throw new Error(
