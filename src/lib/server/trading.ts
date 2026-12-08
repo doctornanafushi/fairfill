@@ -195,7 +195,15 @@ export async function withdraw(userId: string, assetId: string, qty: string, to:
   const transferId: string | undefined = json?.id;
   if (!transferId) {
     console.error(`[withdraw] create transfer failed: HTTP ${status} ${JSON.stringify(json).slice(0, 600)}`);
-    throw new Error(`Withdrawal could not be created: HTTP ${status} ${json?.code ?? json?.message ?? ""}`.trim());
+    const code = String(json?.code ?? "");
+    if (code === "amount_below_minimum")
+      throw new Error("This amount is below Gateway's minimum transfer size. Try a larger amount.");
+    if (code === "insufficient_balance") throw new Error("Not enough balance in your Gateway wallet for this withdrawal.");
+    if (status === 503 || status === 502)
+      throw new Error(
+        "Gateway's transfer service is unavailable for this asset right now (Ondo tokens may only move during US market hours). Nothing was sent — please try again later.",
+      );
+    throw new Error(`Withdrawal could not be created: HTTP ${status} ${code || json?.message || ""}`.trim());
   }
 
   let final: any = json;
