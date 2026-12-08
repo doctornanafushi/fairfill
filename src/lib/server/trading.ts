@@ -63,7 +63,15 @@ function findSolanaAddress(o: any): string | null {
 }
 
 // ---------- 残高 ----------
-export type Balance = { symbol: string; amount: number; chain: string; mint?: string };
+export type Balance = {
+  symbol: string;
+  amount: number;
+  /** Gateway が返した数量そのもの（出金で全額を送るときに丸め誤差を出さないため） */
+  amountStr: string;
+  chain: string;
+  mint?: string;
+  assetId?: string;
+};
 
 export async function balances(userId: string): Promise<{ list: Balance[]; usdc: number; raw: unknown }> {
   const { json } = await gatewayFetch("/v1/gateway/balances", { onBehalfOf: userId });
@@ -72,8 +80,10 @@ export async function balances(userId: string): Promise<{ list: Balance[]; usdc:
     .map((b) => ({
       symbol: String(b.symbol ?? b.asset?.symbol ?? b.asset_symbol ?? "?"),
       amount: Number(b.amount ?? b.balance ?? b.qty ?? b.available ?? 0),
+      amountStr: String(b.amount ?? b.balance ?? b.qty ?? b.available ?? "0"),
       chain: String(b.chain ?? b.asset?.chain ?? ""),
       mint: b.address ?? b.asset?.address ?? b.mint,
+      assetId: b.asset_id ?? b.asset?.id ?? undefined,
     }))
     .filter((b) => b.amount > 0);
   const usdc = list
@@ -153,4 +163,71 @@ export async function buyWithGateway(userId: string, token: TokenInfo, ticker: s
     final = (await gatewayFetch(`/v1/gateway/orders/${orderId}`, { onBehalfOf: userId })).json;
   }
   return { orderId, status: String(final?.status ?? "submitted"), qtyOut, pricePerShare, overpayPct, raw: final };
+}
+
+// ---------- 出金（Gateway ウォレット → ログイン中のユーザー自身のウォレット） ----------
+export type WithdrawResult = {
+  transferId: string;
+  status: string;
+  txHash: string | null;
+  explorerUrl: string | null;
+  failureReason: string | null;
+};
+
+/**
+ * Gateway の transfers API で資産を送る。流れは注文と同じ：
+ * 作成（未署名ペイロードが返る）→ 署名鍵でスタンプ → 執行 → 完了までポーリング。
+ * 送り先は呼び出し側で「ログイン中のウォレット」に固定する（任意のアドレスには送らない）。
+ */
+export async function withdraw(userId: string, assetId: string, qty: string, to: string): Promise<WithdrawResult> {
+  let status = 0;
+  let json: any = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    ({ status, json } = await gatewayFetch("/v1/gateway/transfers", {
+      method: "POST",
+      onBehalfOf: userId,
+      body: { asset_id: assetId, qty, qty_unit: "base", to },
+    }));
+    if (status !== 503 && status !== 502 && status !== 409) break;
+    console.error(`[withdraw] create transfer: HTTP ${status} ${JSON.stringify(json).slice(0, 400)} (retrying)`);
+    await sleep(2000);
+  }
+  const transferId: string | undefined = json?.id;
+  if (!transferId) {
+    console.error(`[withdraw] create transfer failed: HTTP ${status} ${JSON.stringify(json).slice(0, 600)}`);
+    throw new Error(`Withdrawal could not be created: HTTP ${status} ${json?.code ?? json?.message ?? ""}`.trim());
+  }
+
+  let final: any = json;
+  if (String(json?.status) === "awaiting_signature") {
+    const payloads: any[] = json?.payloads ?? [];
+    const signatures = await Promise.all(
+      payloads.map((p) => stamp(typeof p === "string" ? p : p?.payload ?? JSON.stringify(p))),
+    );
+    const exec = await gatewayFetch(`/v1/gateway/transfers/${transferId}/execute`, {
+      method: "POST",
+      onBehalfOf: userId,
+      body: { signatures, auth_type: "api_key" },
+    });
+    if (exec.status >= 400) {
+      console.error(`[withdraw] execute failed ${transferId}: HTTP ${exec.status} ${JSON.stringify(exec.json).slice(0, 600)}`);
+      throw new Error(`Withdrawal failed to execute: HTTP ${exec.status} ${exec.json?.code ?? exec.json?.message ?? ""}`.trim());
+    }
+    final = exec.json;
+  }
+
+  // 結果が分からないときは pending が返る。再署名はせず、完了か失敗までポーリングする
+  for (let i = 0; i < 25; i++) {
+    const st = String(final?.status ?? "");
+    if (st === "completed" || st === "failed") break;
+    await sleep(1500);
+    final = (await gatewayFetch(`/v1/gateway/transfers/${transferId}`, { onBehalfOf: userId })).json ?? final;
+  }
+  return {
+    transferId,
+    status: String(final?.status ?? "pending"),
+    txHash: final?.tx_hash || null,
+    explorerUrl: final?.explorer_url || null,
+    failureReason: final?.failure_reason || null,
+  };
 }

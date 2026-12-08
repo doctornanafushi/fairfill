@@ -119,6 +119,7 @@ These were done through the deployed app with real funds:
 | `GET /v1/gateway/orders/{id}` | Poll until the order is complete |
 | `POST /v1/account/organizations/{org}/users` · `GET …/users/{id}` | One Gateway user + Solana wallet per signed-in wallet (`TM-On-Behalf-Of`) |
 | `GET /v1/gateway/balances` | Show the user's Gateway USDC and stock balances |
+| `POST /v1/gateway/transfers` · `POST …/transfers/{id}/execute` · `GET …/transfers/{id}` | Withdraw USDC or stocks from the Gateway wallet to the user's own signed-in wallet (signer-stamped, destination fixed to the session wallet) |
 
 Gateway is the route FairFill recommends most often for anything beyond tiny orders. Its quotes
 stay flat as size grows, and its 2-of-2 wallet design (FairFill's signer + True Markets) means
@@ -172,7 +173,6 @@ and a Solana RPC URL. The compare and curve endpoints only quote. Orders are exe
 ## Limitations and next steps
 
 - **Oracle.** Finnhub's free tier is for non-commercial use. Production should use a paid real-time oracle (e.g. Pyth Pro).
-- **Withdraw.** Withdrawing from the Gateway wallet back to the user's own wallet is the next feature.
 - **More routes.** Add more venues (and sell orders), and alert users when a stock they hold becomes unsafe to trade on-chain.
 - **Off-hours.** Gateway's Ondo route is sometimes unavailable on weekends (503). FairFill retries, then shows "no quote".
 

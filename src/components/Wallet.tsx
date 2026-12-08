@@ -24,8 +24,10 @@ export type Me = {
   userId: string;
   depositAddress: string | null;
   usdc: number;
-  balances: { symbol: string; amount: number; chain: string }[];
+  balances: { symbol: string; amount: number; amountStr: string; chain: string }[];
 };
+
+export type WithdrawDone = { symbol: string; qty: string; status: string; txHash: string | null; explorerUrl: string | null };
 
 export function useWallet() {
   const [me, setMe] = useState<Me | null>(null);
@@ -157,12 +159,37 @@ export function useWallet() {
     }
   }
 
-  return { me, busy, error, setError, signIn, signOut, deposit, refresh };
+  async function withdraw(symbol: string, amount: number | "max"): Promise<WithdrawDone | null> {
+    setError(null);
+    try {
+      setBusy(`Withdrawing ${symbol} to your wallet…`);
+      const r = await fetch("/api/withdraw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol, amount }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Withdrawal failed");
+      await refresh();
+      return j as WithdrawDone;
+    } catch (e: any) {
+      setError(e?.message ?? "Withdrawal failed");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return { me, busy, error, setError, signIn, signOut, deposit, withdraw, refresh };
 }
 
 export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
   const [amount, setAmount] = useState(2);
   const [lastTx, setLastTx] = useState<string | null>(null);
+  const [wdSymbol, setWdSymbol] = useState<string>("");
+  const [wdAmount, setWdAmount] = useState<string>("");
+  const [wdConfirm, setWdConfirm] = useState(false);
+  const [wdDone, setWdDone] = useState<WithdrawDone | null>(null);
 
   if (!w.me) {
     return (
@@ -240,6 +267,103 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
           </a>
         )}
       </div>
+      {(() => {
+        const assets = me.balances.filter((b) => !b.chain || b.chain === "solana");
+        if (!assets.length) return null;
+        const sel = assets.find((b) => b.symbol === wdSymbol) ?? assets[0];
+        const isMax = wdAmount === "" || Number(wdAmount) >= sel.amount;
+        const shown = isMax ? sel.amountStr : wdAmount;
+        return (
+          <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-sm">
+            <span className="text-ink-3">Withdraw to your wallet</span>
+            <select
+              value={sel.symbol}
+              onChange={(e) => {
+                setWdSymbol(e.target.value);
+                setWdAmount("");
+                setWdConfirm(false);
+              }}
+              className="num rounded-md border border-border bg-surface-2 px-2 py-1 outline-none focus:border-accent"
+              aria-label="Asset to withdraw"
+            >
+              {assets.map((b) => (
+                <option key={b.symbol} value={b.symbol}>
+                  {b.symbol} ({b.amountStr})
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              placeholder={sel.amountStr}
+              value={wdAmount}
+              onChange={(e) => {
+                setWdAmount(e.target.value);
+                setWdConfirm(false);
+              }}
+              className="num w-32 rounded-md border border-border bg-surface-2 px-2 py-1 outline-none focus:border-accent"
+              aria-label="Withdraw amount"
+            />
+            <button
+              onClick={() => setWdAmount("")}
+              className="rounded-md border border-border px-2 py-1 text-xs text-ink-2 hover:text-ink"
+            >
+              Max
+            </button>
+            {!wdConfirm ? (
+              <button
+                onClick={() => {
+                  setWdDone(null);
+                  setWdConfirm(true);
+                }}
+                disabled={!!w.busy}
+                className="rounded-md border border-accent px-3 py-1.5 text-ink hover:bg-accent/10 disabled:opacity-50"
+              >
+                Withdraw
+              </button>
+            ) : (
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-ink-2">
+                  Send <span className="num">{shown} {sel.symbol}</span> to <span className="num">{short(me.wallet)}</span>?
+                </span>
+                <button
+                  onClick={async () => {
+                    setWdConfirm(false);
+                    setWdDone(await w.withdraw(sel.symbol, isMax ? "max" : Number(wdAmount)));
+                    setWdAmount("");
+                  }}
+                  disabled={!!w.busy}
+                  className="rounded-md bg-accent px-3 py-1.5 text-white disabled:opacity-50"
+                >
+                  {w.busy ?? "Confirm"}
+                </button>
+                <button onClick={() => setWdConfirm(false)} className="text-xs text-ink-3 hover:text-ink">
+                  Cancel
+                </button>
+              </span>
+            )}
+            {wdDone && (
+              <span className="text-xs text-ink-2">
+                {wdDone.status === "completed" ? "✓ Sent" : `Status: ${wdDone.status}`} {wdDone.qty} {wdDone.symbol}
+                {(wdDone.explorerUrl || wdDone.txHash) && (
+                  <>
+                    {" · "}
+                    <a
+                      className="text-accent underline"
+                      href={wdDone.explorerUrl ?? `https://solscan.io/tx/${wdDone.txHash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View transaction
+                    </a>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        );
+      })()}
       {!me.depositAddress && (
         <p className="text-xs text-warn">
           ⚠ Gateway did not return a Solana deposit address for this user yet. Open /api/me to inspect the response.
