@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     const result = await withdraw(user.userId, String(assetId), qty, wallet);
     if (result.status === "failed")
       return Response.json({ ...result, error: `Withdrawal failed: ${result.failureReason ?? "unknown reason"}` }, { status: 502 });
-    return Response.json({ ...result, symbol: row.symbol, qty, to: wallet });
+    return Response.json({ ...result, symbol: row.symbol, to: wallet });
   } catch (e: any) {
     return Response.json({ error: e?.message ?? "failed" }, { status: 500 });
   }

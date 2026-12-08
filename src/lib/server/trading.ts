@@ -168,6 +168,8 @@ export async function buyWithGateway(userId: string, token: TokenInfo, ticker: s
 // ---------- 出金（Gateway ウォレット → ログイン中のユーザー自身のウォレット） ----------
 export type WithdrawResult = {
   transferId: string;
+  /** 実際に送った数量（桁数の制限で切り捨てた後） */
+  qty: string;
   status: string;
   txHash: string | null;
   explorerUrl: string | null;
@@ -179,15 +181,29 @@ export type WithdrawResult = {
  * 作成（未署名ペイロードが返る）→ 署名鍵でスタンプ → 執行 → 完了までポーリング。
  * 送り先は呼び出し側で「ログイン中のウォレット」に固定する（任意のアドレスには送らない）。
  */
+const decimalsOf = (q: string) => (q.includes(".") ? q.split(".")[1].length : 0);
+/** 小数点以下 d 桁で切り捨て（四捨五入すると残高を超えることがあるので切り捨て） */
+function truncateDecimals(q: string, d: number): string {
+  if (!q.includes(".") || d < 0) return q;
+  const [i, f] = q.split(".");
+  const cut = f.slice(0, d).replace(/0+$/, "");
+  return cut ? `${i}.${cut}` : i;
+}
+
 export async function withdraw(userId: string, assetId: string, qty: string, to: string): Promise<WithdrawResult> {
   let status = 0;
   let json: any = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    ({ status, json } = await gatewayFetch("/v1/gateway/transfers", {
-      method: "POST",
-      onBehalfOf: userId,
-      body: { asset_id: assetId, qty, qty_unit: "base", to },
-    }));
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const body = { asset_id: assetId, qty, qty_unit: "base", to };
+    console.log("[withdraw] create transfer", body);
+    ({ status, json } = await gatewayFetch("/v1/gateway/transfers", { method: "POST", onBehalfOf: userId, body }));
+    // 送金で使える小数の桁数は、トークン本来の桁数より少ないことがある → 1桁ずつ切り捨てて送り直す
+    if (status === 400 && json?.code === "invalid_qty_precision") {
+      const shorter = truncateDecimals(qty, decimalsOf(qty) - 1);
+      if (shorter === qty || Number(shorter) <= 0) break;
+      qty = shorter;
+      continue;
+    }
     if (status !== 503 && status !== 502 && status !== 409) break;
     console.error(`[withdraw] create transfer: HTTP ${status} ${JSON.stringify(json).slice(0, 400)} (retrying)`);
     await sleep(2000);
@@ -233,6 +249,7 @@ export async function withdraw(userId: string, assetId: string, qty: string, to:
   }
   return {
     transferId,
+    qty,
     status: String(final?.status ?? "pending"),
     txHash: final?.tx_hash || null,
     explorerUrl: final?.explorer_url || null,
