@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     if (!token) return Response.json({ error: `${body.symbol} is not a token for ${ticker}` }, { status: 400 });
     const user = await ensureUser(wallet);
     // 執行の直前に、同じ金額での全選択肢を取っておく（最良執行レポート用）
-    const snapshot = await compare(ticker, amount);
+    const snapshot = await compare(ticker, amount, { breakdown: false });
     const result = await buyWithGateway(user.userId, token, ticker, amount);
     const report = buildReport({
       snapshot,

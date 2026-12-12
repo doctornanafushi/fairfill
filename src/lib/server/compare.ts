@@ -47,7 +47,12 @@ export function scoreOptions(
   return { options, reference };
 }
 
-export async function compare(ticker: string, amountUsdc: number): Promise<CompareResult> {
+/**
+ * breakdown: Jupiter の取引所の種類ごとの内訳も取るか。
+ * 買うときの記録（/api/buy）では取らない — 問い合わせが 1 トークンあたり 3 回増え、購入が遅くなるため
+ */
+export async function compare(ticker: string, amountUsdc: number, opts: { breakdown?: boolean } = {}): Promise<CompareResult> {
+  const withBreakdown = opts.breakdown ?? true;
   const { ticker: T, tokens } = await tokensForTicker(ticker);
   if (!tokens.length) throw new Error(`No tokenized stock for ${ticker.toUpperCase()} on Solana`);
 
@@ -60,7 +65,7 @@ export async function compare(ticker: string, amountUsdc: number): Promise<Compa
           // Jupiter は「制限なし」に加えて、取引所の種類ごと（Prop AMM / AMM / 板）にも見積もる
           const [q, byKind] = await Promise.all([
             quoteOne(token, venue, amountUsdc),
-            venue === "Jupiter" ? jupiterVenueQuotes(token, amountUsdc) : Promise.resolve(null),
+            venue === "Jupiter" && withBreakdown ? jupiterVenueQuotes(token, amountUsdc) : Promise.resolve(null),
           ]);
           const shares = q.qtyOut ? q.qtyOut * token.multiplier : null; // 生の数量 × 倍率 = 株数
           const venueBreakdown: VenueBreakdown[] | undefined = byKind?.map((b) => {
