@@ -147,6 +147,8 @@ export async function gatewayBuyQuote(token: TokenInfo, amountUsdc: number) {
   if (!out) {
     const msg = json?.message ?? json?.error ?? json?.code ?? (json?.quote?.issues ?? []).join(", ");
     console.error(`[gateway] quote failed ${token.symbol} $${amountUsdc}: HTTP ${status} ${JSON.stringify(json).slice(0, 300)}`);
+    if (status === 503 && token.issuer.toLowerCase().includes("ondo"))
+      return { qtyOut: null, error: "Gateway is not quoting Ondo tokens right now (often outside US market hours)" };
     return { qtyOut: null, error: `Gateway HTTP ${status}${msg ? `: ${msg}` : ""}` };
   }
   return { qtyOut: out, error: undefined };

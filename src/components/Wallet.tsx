@@ -151,6 +151,10 @@ export function useWallet() {
       setBusy("Approve the transfer in Phantom…");
       const tx = VersionedTransaction.deserialize(fromB64(j.transaction));
       // 署名だけ Phantom に任せ、送信と着地の確認はサーバーが再送しながら行う（混雑時に捨てられないように）
+      // リロードやサーバー再起動の後は Phantom 側の接続が切れていることがある → 署名の前につなぎ直す
+      const { publicKey } = await p.connect();
+      if (me && publicKey.toString() !== me.wallet)
+        throw new Error("Phantom is on a different account than the one you signed in with. Switch accounts or sign in again.");
       const signed = await p.signTransaction(tx);
       setBusy("Sending to Solana and waiting for confirmation…");
       const sent = await fetch("/api/deposit/send", {
