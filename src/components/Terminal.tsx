@@ -284,8 +284,10 @@ function CompareView({ r, w }: { r: CompareResult; w: ReturnType<typeof useWalle
 }
 
 function Row({ o, best, action }: { o: QuoteOption; best: boolean; action: React.ReactNode }) {
+  const breakdown = o.venueBreakdown?.length ? o.venueBreakdown : null;
   return (
-    <tr className={`border-b border-border/60 last:border-0 ${best ? "bg-accent/5" : ""}`}>
+    <>
+    <tr className={`${breakdown ? "" : "border-b border-border/60 last:border-0"} ${best ? "bg-accent/5" : ""}`}>
       <td className="px-4 py-3">
         <span className="num">{o.token.symbol}</span>
         <span className="ml-2 text-xs text-ink-3">{o.token.issuer}</span>
@@ -309,10 +311,40 @@ function Row({ o, best, action }: { o: QuoteOption; best: boolean; action: React
         <Badge v={o.verdict} />
       </td>
       <td className="max-w-56 truncate px-4 py-3 text-xs text-ink-3" title={o.error ?? o.route}>
-        {o.qtyOut === null ? <span className="text-crit">{o.error ?? "no quote"}</span> : o.route}
+        {o.qtyOut === null ? (
+          <span className="text-crit">{o.error ?? "no quote"}</span>
+        ) : (
+          <>
+            {o.routeKinds?.length ? <span className="text-ink-2">{o.routeKinds.join(" + ")} · </span> : null}
+            {o.route}
+          </>
+        )}
       </td>
       <td className="px-4 py-3 text-right">{action}</td>
     </tr>
+    {breakdown && (
+      // Jupiter の中を取引所の種類ごとに分けた見積もり（Prop AMM / AMM / 板）
+      <tr className={`border-b border-border/60 last:border-0 ${best ? "bg-accent/5" : ""}`}>
+        <td colSpan={8} className="px-4 pb-3 pt-0 text-xs text-ink-3">
+          <span className="mr-2">By venue type inside Jupiter:</span>
+          {breakdown.map((b, i) => (
+            <span key={b.kind} className="mr-3 whitespace-nowrap" title={b.error ?? b.route}>
+              {i > 0 && <span className="mr-3 text-ink-3">·</span>}
+              <span className="text-ink-2">{b.kind}</span>{" "}
+              {b.price === null ? (
+                <span>no route</span>
+              ) : (
+                <>
+                  <span className="num">{usd(b.price)}</span>
+                  {b.route && <span> ({b.route})</span>}
+                </>
+              )}
+            </span>
+          ))}
+        </td>
+      </tr>
+    )}
+    </>
   );
 }
 

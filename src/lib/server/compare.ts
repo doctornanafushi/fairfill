@@ -1,7 +1,7 @@
 import "server-only";
-import type { CompareResult, QuoteOption, Reference, TokenInfo, Venue, Verdict } from "@/lib/types";
+import type { CompareResult, QuoteOption, Reference, TokenInfo, Venue, VenueBreakdown, VenueKind, Verdict } from "@/lib/types";
 import { gatewayBuyQuote, tokensForTicker } from "./gateway";
-import { jupiterBuyQuote } from "./jupiter";
+import { jupiterBuyQuote, jupiterVenueQuotes, venueKindOf } from "./jupiter";
 import { referencePrice } from "./reference";
 import { median } from "./util";
 
@@ -57,8 +57,18 @@ export async function compare(ticker: string, amountUsdc: number): Promise<Compa
     Promise.all(
       tokens.flatMap((token) =>
         venues.map(async (venue) => {
-          const q = await quoteOne(token, venue, amountUsdc);
+          // Jupiter は「制限なし」に加えて、取引所の種類ごと（Prop AMM / AMM / 板）にも見積もる
+          const [q, byKind] = await Promise.all([
+            quoteOne(token, venue, amountUsdc),
+            venue === "Jupiter" ? jupiterVenueQuotes(token, amountUsdc) : Promise.resolve(null),
+          ]);
           const shares = q.qtyOut ? q.qtyOut * token.multiplier : null; // 生の数量 × 倍率 = 株数
+          const venueBreakdown: VenueBreakdown[] | undefined = byKind?.map((b) => {
+            const sh = b.qtyOut ? b.qtyOut * token.multiplier : null;
+            return { kind: b.kind, price: sh ? amountUsdc / sh : null, route: b.route, error: b.error };
+          });
+          const routeKinds: VenueKind[] | undefined =
+            venue === "Jupiter" && q.route ? [...new Set<VenueKind>(q.route.split(" → ").map(venueKindOf))] : undefined;
           return {
             token,
             venue,
@@ -67,6 +77,8 @@ export async function compare(ticker: string, amountUsdc: number): Promise<Compa
             shares,
             price: shares ? amountUsdc / shares : null, // 1株あたり
             route: q.route,
+            routeKinds,
+            venueBreakdown,
             error: q.error,
           };
         }),

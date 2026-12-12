@@ -21,6 +21,17 @@ export type TokenInfo = {
   multiplier: number; // 1トークン = 何株か（Token-2022 ScaledUiAmount。読めなければ 1）
 };
 
+// Jupiter の中の取引所の種類（research/venues.ts の調査に基づく）
+export type VenueKind = "Prop AMM" | "AMM" | "Order book";
+
+/** Jupiter に「この種類の取引所だけ」を使わせたときの見積もり */
+export type VenueBreakdown = {
+  kind: VenueKind;
+  price: number | null; // 1株あたり（手数料込み、倍率で換算済み）
+  route: string;
+  error?: string;
+};
+
 export type QuoteOption = {
   token: TokenInfo;
   venue: Venue;
@@ -31,6 +42,8 @@ export type QuoteOption = {
   overpayPct: number | null; // 基準価格に対する払いすぎ率
   verdict: Verdict;
   route: string; // Jupiter の経路など
+  routeKinds?: VenueKind[]; // 経路に使われた取引所の種類（Jupiter のみ）
+  venueBreakdown?: VenueBreakdown[]; // 取引所の種類ごとの見積もり（Jupiter のみ）
   error?: string;
 };
 
