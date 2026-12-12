@@ -24,7 +24,9 @@ export type Me = {
   userId: string;
   depositAddress: string | null;
   usdc: number;
-  balances: { symbol: string; amount: number; amountStr: string; chain: string }[];
+  // usdPrice：1 単位あたりのドルの目安（株は基準価格 × 倍率。市場時間外は古いことがある）
+  balances: { symbol: string; amount: number; amountStr: string; chain: string; usdPrice?: number | null }[];
+  minTransferUsd?: number;
 };
 
 export type WithdrawDone = {
@@ -290,6 +292,9 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
         const sel = assets.find((b) => b.symbol === wdSymbol) ?? assets[0];
         const isMax = wdAmount === "" || Number(wdAmount) >= sel.amount;
         const shown = isMax ? sel.amountStr : wdAmount;
+        // 最低送金額を下回りそうなら、送る前に知らせる（判定は Gateway 側。ここは目安）
+        const estUsd = sel.usdPrice ? Number(shown) * sel.usdPrice : null;
+        const belowMin = estUsd !== null && me.minTransferUsd !== undefined && estUsd < me.minTransferUsd;
         return (
           <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3 text-sm">
             <span className="text-ink-3">Withdraw to your wallet</span>
@@ -361,6 +366,12 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
                 </button>
               </span>
             )}
+            {estUsd !== null && (
+              <span className={`text-xs ${belowMin ? "text-warn" : "text-ink-3"}`}>
+                ≈ <span className="num">${estUsd.toFixed(2)}</span>
+                {belowMin && " — likely below Gateway's minimum transfer size, so Gateway may reject it. Try a larger amount."}
+              </span>
+            )}
             {wdDone && (
               <span className="text-xs text-ink-2">
                 {wdDone.status === "completed" ? "✓ Sent" : `Status: ${wdDone.status}`} {wdDone.qty} {wdDone.symbol}
@@ -402,8 +413,9 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
       })()}
       {me.balances.some((b) => !b.chain || b.chain === "solana") && (
         <p className="text-xs text-ink-3">
-          Withdrawals go only to the wallet you signed in with. Gateway has a minimum transfer size, and its transfer fee
-          is deducted, so you receive slightly less than you send.
+          Withdrawals go only to the wallet you signed in with. Gateway has a minimum transfer size (checked on its dollar
+          value — we warn you before sending if an amount looks too small), and its transfer fee is deducted, so you
+          receive slightly less than you send.
         </p>
       )}
       {!me.depositAddress && (
