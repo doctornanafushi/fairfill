@@ -70,26 +70,33 @@ export default function ReportCard({
         ) : (
           <Stat
             label="Saved vs the worst option"
-            value={r.savedVsWorstUsd === null ? "—" : usd(r.savedVsWorstUsd)}
+            // 1セント未満の節約は「$0.00」と緑で見せず、「< $0.01」と割合で正直に出す
+            value={r.savedVsWorstUsd === null ? "—" : r.savedVsWorstUsd < 0.005 ? "< $0.01" : usd(r.savedVsWorstUsd)}
             sub={
               r.worst && r.savedVsWorstPct !== null
                 ? `${r.savedVsWorstPct.toFixed(2)}% less than ${r.worst.symbol} via ${r.worst.venue} (${usd(r.worst.pricePerShare)}/sh)`
                 : "No other quote to compare"
             }
-            accent={r.savedVsWorstUsd !== null}
+            accent={r.savedVsWorstUsd !== null && r.savedVsWorstUsd >= 0.005}
           />
         )}
-        <Stat
-          label="vs the next-best option"
-          value={r.diffVsNextBestPct === null ? "—" : pct(r.diffVsNextBestPct)}
-          sub={
-            r.nextBest
-              ? r.diffVsNextBestPct! >= 0
-                ? `${r.nextBest.symbol} via ${r.nextBest.venue} would have cost more (${usd(r.nextBest.pricePerShare)}/sh)`
-                : `${r.nextBest.symbol} via ${r.nextBest.venue} was cheaper (${usd(r.nextBest.pricePerShare)}/sh)`
-              : "No other quote to compare"
-          }
-        />
+        {/* nextBest = 約定しなかった中で一番安い選択肢。
+            約定が一番安ければ「次善」との差、そうでなければ「最良」との差として見せる */}
+        {r.nextBest === null || r.diffVsNextBestPct === null ? (
+          <Stat label="vs the other options" value="—" sub="No other quote to compare" />
+        ) : r.diffVsNextBestPct >= 0 ? (
+          <Stat
+            label="vs the next-best option"
+            value={`${((1 - r.fillPricePerShare / r.nextBest.pricePerShare) * 100).toFixed(2)}% cheaper`}
+            sub={`This was the best price. ${r.nextBest.symbol} via ${r.nextBest.venue} would have cost more (${usd(r.nextBest.pricePerShare)}/sh)`}
+          />
+        ) : (
+          <Stat
+            label="vs the best option"
+            value={`${((r.fillPricePerShare / r.nextBest.pricePerShare - 1) * 100).toFixed(2)}% more`}
+            sub={`${r.nextBest.symbol} via ${r.nextBest.venue} was cheaper (${usd(r.nextBest.pricePerShare)}/sh)`}
+          />
+        )}
       </div>
 
       <dl className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2">
