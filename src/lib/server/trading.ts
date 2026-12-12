@@ -170,6 +170,10 @@ export type WithdrawResult = {
   transferId: string;
   /** 実際に送った数量（桁数の制限で切り捨てた後） */
   qty: string;
+  /** Gateway が返す実績（資産の単位）。手数料は送る資産の一部を売って払われるため、受取量は qty より少なくなる */
+  sent: string | null;
+  fee: string | null;
+  received: string | null;
   status: string;
   txHash: string | null;
   explorerUrl: string | null;
@@ -214,7 +218,7 @@ export async function withdraw(userId: string, assetId: string, qty: string, to:
     const code = String(json?.code ?? "");
     if (code === "amount_below_minimum")
       throw new Error(
-        "This is below Gateway's minimum transfer size (about $5 worth in our tests). Small positions can't be withdrawn on their own yet.",
+        "This is below Gateway's minimum transfer size. Small positions can't be withdrawn on their own yet.",
       );
     if (code === "insufficient_balance") throw new Error("Not enough balance in your Gateway wallet for this withdrawal.");
     if (status === 503 || status === 502)
@@ -252,6 +256,9 @@ export async function withdraw(userId: string, assetId: string, qty: string, to:
   return {
     transferId,
     qty,
+    sent: final?.sent ?? null,
+    fee: final?.fee ?? null,
+    received: final?.received ?? null,
     status: String(final?.status ?? "pending"),
     txHash: final?.tx_hash || null,
     explorerUrl: final?.explorer_url || null,

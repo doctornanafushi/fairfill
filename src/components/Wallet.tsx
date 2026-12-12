@@ -27,7 +27,24 @@ export type Me = {
   balances: { symbol: string; amount: number; amountStr: string; chain: string }[];
 };
 
-export type WithdrawDone = { symbol: string; qty: string; status: string; txHash: string | null; explorerUrl: string | null };
+export type WithdrawDone = {
+  symbol: string;
+  qty: string;
+  sent: string | null;
+  fee: string | null;
+  received: string | null;
+  status: string;
+  txHash: string | null;
+  explorerUrl: string | null;
+};
+
+/** 手数料：Gateway の fee があればそれ、なければ 送った量 − 受け取った量 */
+function feeOf(d: WithdrawDone): number | null {
+  if (d.fee !== null && Number(d.fee) > 0) return Number(d.fee);
+  if (d.received !== null && Number(d.received) > 0) return Math.max(Number(d.sent ?? d.qty) - Number(d.received), 0);
+  return null;
+}
+const fmt = (n: number) => (n >= 1 ? n.toFixed(4) : n.toPrecision(4)).replace(/\.?0+$/, "");
 
 export function useWallet() {
   const [me, setMe] = useState<Me | null>(null);
@@ -325,7 +342,8 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
             ) : (
               <span className="flex flex-wrap items-center gap-2">
                 <span className="text-ink-2">
-                  Send <span className="num">{shown} {sel.symbol}</span> to <span className="num">{short(me.wallet)}</span>?
+                  Send <span className="num">{shown} {sel.symbol}</span> to <span className="num">{short(me.wallet)}</span>?{" "}
+                  <span className="text-xs text-ink-3">Gateway&apos;s transfer fee is taken from this amount.</span>
                 </span>
                 <button
                   onClick={async () => {
@@ -346,6 +364,24 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
             {wdDone && (
               <span className="text-xs text-ink-2">
                 {wdDone.status === "completed" ? "✓ Sent" : `Status: ${wdDone.status}`} {wdDone.qty} {wdDone.symbol}
+                {(() => {
+                  const f = feeOf(wdDone);
+                  const got = wdDone.received !== null && Number(wdDone.received) > 0 ? Number(wdDone.received) : null;
+                  return (
+                    <>
+                      {f !== null && (
+                        <>
+                          {" · "}fee <span className="num">{fmt(f)} {wdDone.symbol}</span>
+                        </>
+                      )}
+                      {got !== null && (
+                        <>
+                          {" · "}you received <span className="num text-ink">{fmt(got)} {wdDone.symbol}</span>
+                        </>
+                      )}
+                    </>
+                  );
+                })()}
                 {(wdDone.explorerUrl || wdDone.txHash) && (
                   <>
                     {" · "}
@@ -366,8 +402,8 @@ export function WalletPanel({ w }: { w: ReturnType<typeof useWallet> }) {
       })()}
       {me.balances.some((b) => !b.chain || b.chain === "solana") && (
         <p className="text-xs text-ink-3">
-          Withdrawals go only to the wallet you signed in with. Gateway has a minimum transfer size (about $5 worth per
-          transfer).
+          Withdrawals go only to the wallet you signed in with. Gateway has a minimum transfer size, and its transfer fee
+          is deducted, so you receive slightly less than you send.
         </p>
       )}
       {!me.depositAddress && (

@@ -60,16 +60,25 @@ export default function ReportCard({
       {/* 主要な数字 */}
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Fill price per share" value={usd(r.fillPricePerShare)} sub={`${pct(r.fillVsReferencePct)} vs reference`} />
-        <Stat
-          label="Saved vs the worst option"
-          value={r.savedVsWorstUsd === null ? "—" : usd(r.savedVsWorstUsd)}
-          sub={
-            r.worst && r.savedVsWorstPct !== null
-              ? `${r.savedVsWorstPct.toFixed(2)}% less than ${r.worst.symbol} via ${r.worst.venue} (${usd(r.worst.pricePerShare)}/sh)`
-              : "No other quote to compare"
-          }
-          accent
-        />
+        {r.worst && r.worst.pricePerShare <= r.fillPricePerShare ? (
+          // 約定した選択肢が、見積もりの取れた中で一番高かった → 「得した」とは見せない
+          <Stat
+            label="vs the worst option"
+            value="No saving"
+            sub={`This fill cost the most of the quoted options (next: ${r.worst.symbol} via ${r.worst.venue}, ${usd(r.worst.pricePerShare)}/sh)`}
+          />
+        ) : (
+          <Stat
+            label="Saved vs the worst option"
+            value={r.savedVsWorstUsd === null ? "—" : usd(r.savedVsWorstUsd)}
+            sub={
+              r.worst && r.savedVsWorstPct !== null
+                ? `${r.savedVsWorstPct.toFixed(2)}% less than ${r.worst.symbol} via ${r.worst.venue} (${usd(r.worst.pricePerShare)}/sh)`
+                : "No other quote to compare"
+            }
+            accent={r.savedVsWorstUsd !== null}
+          />
+        )}
         <Stat
           label="vs the next-best option"
           value={r.diffVsNextBestPct === null ? "—" : pct(r.diffVsNextBestPct)}
