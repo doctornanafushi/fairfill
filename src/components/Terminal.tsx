@@ -284,7 +284,8 @@ function CompareView({ r, w }: { r: CompareResult; w: ReturnType<typeof useWalle
 }
 
 function Row({ o, best, action }: { o: QuoteOption; best: boolean; action: React.ReactNode }) {
-  const breakdown = o.venueBreakdown?.length ? o.venueBreakdown : null;
+  // Jupiter 自体に経路がないときは、内訳も全部「経路なし」なので出さない
+  const breakdown = o.venueBreakdown?.length && o.qtyOut !== null ? o.venueBreakdown : null;
   return (
     <>
     <tr className={`${breakdown ? "" : "border-b border-border/60 last:border-0"} ${best ? "bg-accent/5" : ""}`}>
@@ -332,7 +333,8 @@ function Row({ o, best, action }: { o: QuoteOption; best: boolean; action: React
               {i > 0 && <span className="mr-3 text-ink-3">·</span>}
               <span className="text-ink-2">{b.kind}</span>{" "}
               {b.price === null ? (
-                <span>no route</span>
+                // 経路がないのか、取れなかったのかを分けて表示する
+                !b.error || b.error === "no route" ? <span>no route</span> : <span className="text-warn">unavailable</span>
               ) : (
                 <>
                   <span className="num">{usd(b.price)}</span>
