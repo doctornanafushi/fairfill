@@ -1,5 +1,5 @@
 # FairFill — fair prices for tokenized stocks, before you buy
-
+🥉 **3rd place** — True Markets × DevSpot "Build the Next Fintech App" (Gateway Buildathon, Dec 2026) · [Project page](https://devspot.app/projects/fairfill)
 **Live app:** https://fairfill.vercel.app · **Demo video:** https://youtu.be/3rseF_RgkkM · Built on **True Markets Gateway** · Solana · xStocks · Ondo Global Markets
 
 Tokenized stocks promise that anyone, anywhere, can own a piece of a real company, 24/7, from a wallet.
