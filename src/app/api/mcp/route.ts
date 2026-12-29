@@ -54,17 +54,52 @@ function optionView(o: QuoteOption) {
 }
 
 function referenceView(r: CompareResult["reference"]) {
-  return r ? { price_usdc: round(r.price, 4), source: r.label, age_sec: r.ageSec, stale: r.stale } : null;
+  return r ? { price_usdc: round(r.price, 4), source: r.label, age_sec: r.ageSec == null ? null : Math.round(r.ageSec), stale: r.stale } : null;
+}
+
+function cheaperPct(best: QuoteOption, next: QuoteOption): number | null {
+  if (best.price == null || next.price == null || next.price <= 0) return null;
+  return round(((next.price - best.price) / next.price) * 100, 3);
+}
+
+// 推奨の次に安い選択肢（見積もりが取れたものだけ）と、最も高い選択肢
+function ranked(c: CompareResult) {
+  const quoted = c.options.filter((o) => !o.error && o.price != null && o.price > 0).sort((a, b) => a.price! - b.price!);
+  const best = c.best;
+  const nextBest = best ? quoted.find((o) => o !== best && !(o.token.symbol === best.token.symbol && o.venue === best.venue)) ?? null : null;
+  const worst = quoted.length ? quoted[quoted.length - 1] : null;
+  return { best, nextBest, worst };
 }
 
 function compareView(c: CompareResult) {
+  const { best, nextBest, worst } = ranked(c);
   return {
     ticker: c.ticker,
     amount_usdc: c.amountUsdc,
     reference: referenceView(c.reference),
     options: c.options.map(optionView),
-    recommended: c.best
-      ? { ...optionView(c.best), saves_vs_worst_usdc: round(c.savedVsWorstUsd, 2) }
+    recommended: best
+      ? {
+          ...optionView(best),
+          // 判断にはこちらを使う：2番目に安い選択肢と比べてどれだけ安いか
+          vs_next_best: nextBest
+            ? {
+                token: nextBest.token.symbol,
+                venue: nextBest.venue.toLowerCase(),
+                price_per_share_usdc: round(nextBest.price, 4),
+                cheaper_by_pct: cheaperPct(best, nextBest),
+              }
+            : null,
+          // 最も高い選択肢との差。その選択肢が壊れた流動性（overpriced）だと大きく出るので、参考程度に
+          vs_worst: worst && worst !== best
+            ? {
+                token: worst.token.symbol,
+                venue: worst.venue.toLowerCase(),
+                verdict: VERDICT[worst.verdict] ?? worst.verdict,
+                saves_usdc: round(c.savedVsWorstUsd, 2),
+              }
+            : null,
+        }
       : null,
     warnings: c.warnings,
     thresholds_pct: { caution: c.thresholds.warnPct, overpriced: c.thresholds.dangerPct },
@@ -75,8 +110,12 @@ function compareView(c: CompareResult) {
 
 function compareSummary(c: CompareResult): string {
   const ref = c.reference ? `$${c.reference.price.toFixed(2)}${c.reference.stale ? " (stale: US market may be closed)" : ""}` : "unavailable";
+  const { nextBest } = ranked(c);
   const best = c.best
-    ? `${c.best.token.symbol} via ${c.best.venue}, $${c.best.price?.toFixed(2)}/share (${c.best.overpayPct?.toFixed(2)}% vs reference)`
+    ? `${c.best.token.symbol} via ${c.best.venue}, $${c.best.price?.toFixed(2)}/share (${c.best.overpayPct?.toFixed(2)}% vs reference)` +
+      (nextBest
+        ? `, ${(cheaperPct(c.best, nextBest) ?? 0).toFixed(2)}% cheaper than the next best (${nextBest.token.symbol} via ${nextBest.venue})`
+        : "")
     : "none — no fair option right now, better not to buy";
   return [
     `${c.ticker}, $${c.amountUsdc}: reference ${ref}.`,
