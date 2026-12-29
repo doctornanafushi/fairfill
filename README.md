@@ -127,6 +127,22 @@ neither side can move user funds alone.
 
 ---
 
+## Use FairFill from AI agents (MCP)
+
+FairFill is also an MCP server, so AI agents (Claude, Cursor, DeFAI agents) can check whether a price is fair before they trade.
+
+- **Endpoint:** `https://fairfill.vercel.app/api/mcp` (Streamable HTTP)
+- **Read-only tools** — nothing is ever executed:
+
+| Tool | What it returns |
+|---|---|
+| `compare_prices` | Every route (AMM, Gateway) for every token of a stock, priced per real share vs the real price, with a verdict and the fairest route |
+| `price_curve` | Price vs order size per route, the linear fit (depth ≈ α/β) and where Gateway becomes cheaper than the AMM |
+| `list_tokens` | The tokenized versions of a stock and how many shares one token represents |
+| `verify_report` | Whether a FairFill best execution report link is genuine, and its contents |
+
+---
+
 ## Security design
 
 - **No user private keys on the server.** Sign-in is a message signature, and deposits are signed in the user's own wallet.
