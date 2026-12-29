@@ -31,7 +31,8 @@ function rateLimited(key: string): boolean {
 
 // ---------- AI に返す形への変換 ----------
 const VERDICT: Record<string, string> = { good: "fair", caution: "caution", danger: "overpriced", unknown: "no_quote" };
-const round = (n: number | null | undefined, d = 4) => (n == null ? null : Number(n.toFixed(d)));
+const round = (n: number | null | undefined, d = 4) => (n == null ? null : Number(n.toFixed(d)) || 0); // -0 を 0 に
+const pct = (n: number | null | undefined, d = 2) => (n == null ? "n/a" : (Math.abs(n) < 0.5 / 10 ** d ? 0 : n).toFixed(d));
 
 function tokenView(t: TokenInfo) {
   return { symbol: t.symbol, issuer: t.issuer, chain: "solana", mint: t.mint, shares_per_token: t.multiplier };
@@ -112,9 +113,9 @@ function compareSummary(c: CompareResult): string {
   const ref = c.reference ? `$${c.reference.price.toFixed(2)}${c.reference.stale ? " (stale: US market may be closed)" : ""}` : "unavailable";
   const { nextBest } = ranked(c);
   const best = c.best
-    ? `${c.best.token.symbol} via ${c.best.venue}, $${c.best.price?.toFixed(2)}/share (${c.best.overpayPct?.toFixed(2)}% vs reference)` +
+    ? `${c.best.token.symbol} via ${c.best.venue}, $${c.best.price?.toFixed(2)}/share (${pct(c.best.overpayPct)}% vs reference)` +
       (nextBest
-        ? `, ${(cheaperPct(c.best, nextBest) ?? 0).toFixed(2)}% cheaper than the next best (${nextBest.token.symbol} via ${nextBest.venue})`
+        ? `, ${pct(cheaperPct(c.best, nextBest))}% cheaper than the next best (${nextBest.token.symbol} via ${nextBest.venue})`
         : "")
     : "none — no fair option right now, better not to buy";
   return [
@@ -307,15 +308,24 @@ const handler = createMcpHandler(
       {
         title: "Verify a FairFill best execution report",
         description:
-          "Check that a FairFill best execution report link is genuine and unmodified. Pass the value after ?r= in the share link. If genuine, returns the report: the executed route and fill price per share, every option at that moment, savings vs the worst option and the difference vs the cheapest option.",
+          "Check that a FairFill best execution report link is genuine and unmodified. Pass the share link or the value after ?r=. If genuine, returns the report: the executed route and fill price per share, every option at that moment, savings vs the worst option and the difference vs the cheapest option.",
         inputSchema: z.object({
-          report_token: z.string().min(10).max(20_000).describe("The value of the r parameter in a fairfill.vercel.app/report?r=... link"),
+          report_token: z.string().min(10).max(20_000).describe("The share link (fairfill.vercel.app/report?r=...) or just the value of its r parameter"),
         }),
         annotations: { ...READ_ONLY, idempotentHint: true, openWorldHint: false },
       },
       async ({ report_token }) => {
-        const v = verifyReport(report_token.trim());
-        if (!v || !v.verified) return ok("Not a genuine FairFill report (invalid or modified link).", { valid: false });
+        // 共有リンク全体を渡されても、r= の部分だけを取り出す
+        let token = report_token.trim();
+        const m = token.match(/[?&]r=([^&#\s]+)/);
+        if (m) token = decodeURIComponent(m[1]);
+        const v = verifyReport(token);
+        if (!v) return ok("Not a FairFill report: the link could not be read.", { valid: false, reason: "unreadable" });
+        if (!v.verified)
+          return ok(
+            "Not a genuine FairFill report: the signature does not match (the link was modified, or it was issued by a different FairFill deployment).",
+            { valid: false, reason: "signature_mismatch" },
+          );
         const r = v.report;
         const summary =
           `Genuine report: bought $${r.amountUsdc} of ${r.ticker} as ${r.token.symbol} via ${r.venue} at $${r.fillPricePerShare.toFixed(2)}/share ` +
