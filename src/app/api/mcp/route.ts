@@ -12,7 +12,7 @@ import { compare } from "@/lib/server/compare";
 import { curve, DEFAULT_SIZES } from "@/lib/server/curve";
 import { tokensForTicker } from "@/lib/server/gateway";
 import { verifyReport } from "@/lib/server/report";
-import type { CompareResult, CurveResult, QuoteOption, TokenInfo } from "@/lib/types";
+import type { CompareResult, CurveResult, CurveSeries, QuoteOption, TokenInfo } from "@/lib/types";
 
 export const maxDuration = 60; // price_curve は見積もりを数十回取るので長め
 
@@ -125,6 +125,61 @@ function compareSummary(c: CompareResult): string {
   ].join("\n");
 }
 
+// 直線フィットをAIが誤解しないように、形と信頼できるかを添える
+const FLAT_PCT = 0.5; // 試した範囲で価格の変化が0.5%未満なら「平ら」
+const MIN_POINTS = 3;
+const MIN_R2 = 0.95;
+
+function fitView(fit: CurveSeries["fit"], sizes: number[]) {
+  if (!fit) return null;
+  const maxSize = Math.max(...sizes);
+  const changePct = fit.alpha > 0 ? (Math.abs(fit.beta) * maxSize * 100) / fit.alpha : null;
+  const base = { alpha: round(fit.alpha, 6), beta: round(fit.beta, 10), r2: round(fit.r2, 4), points_used: fit.used };
+
+  if (changePct != null && changePct < FLAT_PCT) {
+    return {
+      ...base,
+      shape: "flat",
+      reliable: true,
+      depth_usdc: null,
+      note: `Price barely changes with size (under ${FLAT_PCT}% across the tested range): deep liquidity, size does not matter here. r2 is not meaningful for a flat line.`,
+    };
+  }
+  if (fit.used < MIN_POINTS) {
+    return {
+      ...base,
+      shape: "unknown",
+      reliable: false,
+      depth_usdc: null,
+      note: `Only ${fit.used} usable points (r2 is trivially 1). The price jumps at larger sizes, so liquidity is thin or not AMM-like. Do not use alpha/beta to predict prices.`,
+    };
+  }
+  const reliable = fit.r2 != null && fit.r2 >= MIN_R2;
+  return {
+    ...base,
+    shape: "amm_linear",
+    reliable,
+    depth_usdc: round(fit.depthUsdc, 2),
+    note: reliable
+      ? "Fits the AMM model well; depth_usdc ≈ the pool's USDC-side liquidity."
+      : `Weak fit (r2 < ${MIN_R2}); treat alpha/beta/depth as rough.`,
+  };
+}
+
+function crossoverView(c: CurveResult["crossovers"][number]) {
+  let cheaper: "gateway_always" | "amm_always" | "gateway_above" | "gateway_below" | "unknown" = "unknown";
+  if (c.breakEvenUsdc === 0) cheaper = "gateway_always";
+  else if (c.breakEvenUsdc == null && c.note.startsWith("The AMM is cheaper")) cheaper = "amm_always";
+  else if (c.breakEvenUsdc != null) cheaper = c.note.startsWith("Below") ? "gateway_below" : "gateway_above";
+  return {
+    token: c.token,
+    cheaper,
+    // cheaper が gateway_above / gateway_below のときだけ入る分岐点
+    break_even_usdc: cheaper === "gateway_above" || cheaper === "gateway_below" ? round(c.breakEvenUsdc, 2) : null,
+    note: c.note,
+  };
+}
+
 function curveView(r: CurveResult) {
   return {
     ticker: r.ticker,
@@ -135,11 +190,9 @@ function curveView(r: CurveResult) {
       token: s.token.symbol,
       venue: s.venue.toLowerCase(),
       points: s.points.map((p) => ({ amount_usdc: p.amountUsdc, price_per_share_usdc: round(p.price, 4), vs_reference_pct: round(p.overpayPct, 2) })),
-      fit: s.fit
-        ? { alpha: round(s.fit.alpha, 6), beta: round(s.fit.beta, 10), depth_usdc: round(s.fit.depthUsdc, 2), r2: round(s.fit.r2, 4), points_used: s.fit.used }
-        : null,
+      fit: fitView(s.fit, r.sizes),
     })),
-    crossovers: r.crossovers.map((c) => ({ token: c.token, gateway_cheaper_above_usdc: round(c.breakEvenUsdc, 2), note: c.note })),
+    crossovers: r.crossovers.map(crossoverView),
     model: "AMM average price p(Δ) = α + βΔ (exact for constant-product pools); depth ≈ α/β",
     quote_only: true,
     fetched_at: r.fetchedAt,
@@ -211,9 +264,12 @@ const handler = createMcpHandler(
         try {
           const sizes = sizes_usdc ? [...new Set(sizes_usdc)].sort((a, b) => a - b) : DEFAULT_SIZES;
           const r = await curve(ticker.trim(), sizes);
-          const lines = r.crossovers.map((c) =>
-            c.breakEvenUsdc != null ? `${c.token}: Gateway is cheaper above ~$${c.breakEvenUsdc.toFixed(0)}. ${c.note}` : `${c.token}: ${c.note}`,
-          );
+          const lines = r.crossovers.map((c) => `${c.token}: ${c.note}`);
+          const unreliable = r.series.filter((x) => {
+            const f = fitView(x.fit, r.sizes);
+            return f && !f.reliable;
+          });
+          if (unreliable.length) lines.push(`Unreliable fit (thin liquidity): ${unreliable.map((x) => x.key).join(", ")}.`);
           return ok([`${r.ticker}: price curve over ${r.sizes.join(", ")} USDC.`, ...lines, "Quote only."].join("\n"), curveView(r));
         } catch (e: any) {
           return fail(`price_curve failed: ${e?.message ?? "unknown error"}`);
